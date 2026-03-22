@@ -1,61 +1,217 @@
-# Layered Memory System — OpenClaw Skill
+# Layered Memory Skill
 
-A production-ready layered memory architecture for AI agents, designed to balance memory completeness with context efficiency.
+> **版本**: 1.0  
+> **类型**: 独立可复用的记忆分层加载系统  
+> **适用场景**: AI Agent 的长期记忆管理、上下文精简、多任务并行支持
 
-## What It Does
+---
 
-Implements an L0–L4 layered memory system with temperature zones (hot/warm/cold), enabling agents to load memory on-demand rather than drowning in irrelevant history.
+## 这是什么
 
-## Architecture
+一个生产级别的分层记忆架构，通过 L0–L4 分层结构与温度分区（热/温/冷），实现"先索引命中、再逐层下钻"的按需加载。
+
+核心理念：**不要每次都加载全部历史，而是按任务需要精准加载。**
+
+---
+
+## 核心问题
+
+| 问题 | 现状 | 解决方案 |
+|------|------|---------|
+| 上下文膨胀 | 每次加载全部历史，token 浪费 | L0 索引先行，按需加载 |
+| 记忆丢失 | 选择性加载导致关键事实遗漏 | L1-L3 分层覆盖，命中即有 |
+| 无结构 | 平铺的记忆文件无法精准检索 | 分层索引 + 温度分区 + 决策树 |
+
+---
+
+## 分层架构
 
 ```
-L0: Master Index (MEMORY.md)
-    ↓ [on domain match]
-L1: Domain Indexes (user, tech, projects, lessons)
-    ↓ [on task match]
-L2: Daily Logs + Topic Summaries
-    ↓ [on complex task]
-L3: Detailed Records + Design Docs
-    ↓ [on audit only]
-L4: Raw Evidence (conversations, tool outputs, external fetches)
+收到任务
+  │
+  ▼
+L0 — 总索引 (MEMORY.md)
+  │
+  ▼
+L1 — 领域索引 (user / tech / projects / lessons)
+  │ ← 命中领域关键词时加载
+  ▼
+L2 — 主题摘要 (daily logs / topic summaries)
+  │ ← 命中具体任务/项目时加载
+  ▼
+L3 — 详细事实 (design docs / full specs)
+  │ ← 复杂任务/排障/架构决策时加载
+  ▼
+L4 — 原始证据 (conversations / tool outputs / external fetches)
+  │ ← 仅审计/争议时访问
+  ▼
 ```
 
-See `SKILL.md` for the complete specification.
+### 层级说明
 
-## Quick Start
+| 层级 | 名称 | 存储内容 | 加载触发 |
+|------|------|---------|---------|
+| **L0** | 总索引 | MEMORY.md — 主入口与查表索引 | 每次会话必读 |
+| **L1** | 领域索引 | 关于用户 / 技术配置 / 项目经验 / 经验教训 | 命中领域关键词 |
+| **L2** | 主题摘要 | 每日日志 / 项目摘要 / 主题文件 | 命中具体任务 |
+| **L3** | 详细事实 | 设计文档 / 完整蓝图 / 详细规则 | 复杂任务 / 排障 |
+| **L4** | 原始证据 | 对话快照 / 工具完整输出 / 外部调研摘要 | 仅审计 / 争议时 |
 
-1. Copy this directory into your OpenClaw skills directory
-2. Follow the loading sequence in `SKILL.md`
-3. Use the decision tree to determine how deep to load
+---
 
-## Files
+## 温度分区
+
+| 分区 | 时间范围 | 典型层级 |
+|------|---------|---------|
+| **热区** | ≤7 天 | L0–L2（当前项目、活跃任务） |
+| **温区** | 7–30 天 | L2–L3（近期完成、暂时搁置） |
+| **冷区** | >30 天 | L3–L4（归档内容） |
+
+---
+
+## 决策树
+
+```
+这是简单任务（一步，<5分钟）？
+  YES → L0 → 停止
+
+这涉及已知领域（用户/技术/项目/教训）？
+  YES → L0 + L1（命中文件）→ L1 够了吗？→ YES 停止 / NO 继续
+
+这涉及具体项目/任务？
+  YES → L0 + L1 + L2 → L2 够了吗？→ YES 停止 / NO 继续
+
+这是复杂任务 / 排障 / 架构决策？
+  YES → L0 + L1 + L2 + L3
+
+这是审计 / 争议场景？
+  YES → 可访问 L4
+```
+
+---
+
+## 快速开始
+
+### 1. 复制到 skills 目录
+
+```
+把你的 OpenClaw skills 目录下的 [skill-name] 替换为:
+skills/layered-memory-skill/
+```
+
+### 2. 每次会话启动时
+
+按决策树加载对应层级，不要一次性加载全部历史。
+
+### 3. 任务结束后
+
+将关键结论更新到 L1 对应文件，不要只留在当日 log 里。
+
+---
+
+## 文件结构
 
 ```
 layered-memory-skill/
-├── SKILL.md                      # Core skill specification
-├── README.md                     # This file
-├── LICENSE                      # MIT License
+├── SKILL.md                    # 核心规范（含激活条件、层级定义、决策树）
+├── README.md                   # 使用文档（本文件）
+├── LICENSE                    # MIT License
 ├── examples/
-│   └── loading-example.md        # 5 real loading scenarios
+│   └── loading-example.md      # 5 个真实加载场景
 └── tests/
-    └── validation-cases.md        # 8 test cases
+    └── validation-cases.md     # 8 个验收测试用例
 ```
 
-## Temperature Zones
+---
 
-- **Hot** (≤7 days): Active projects → L0–L2
-- **Warm** (7–30 days): Recent past → L2–L3
-- **Cold** (>30 days): Archival → L3–L4
+## 加载场景示例
 
-## Decision Tree
+### 场景 1：简单问答
+**任务**："用户叫什么名字？"
 
-```
-Simple task?       → L0 only
-Project task?      → L0 → L1 → L2
-Complex task?      → L0 → L1 → L2 → L3
-Audit / dispute?   → May access L4
-```
+**加载序列**：L0 (MEMORY.md) → 找到"关于彭科"索引 → 停止
+
+**加载层级**：1层（L0）  
+**耗时**：<1分钟
+
+---
+
+### 场景 2：项目任务
+**任务**：继续推进"智惠 X4"项目
+
+**加载序列**：
+1. L0: MEMORY.md → 检查项目索引
+2. L1: memory/项目经验.md → 找到智惠X4入口
+3. L2: memory/YYYY-MM-DD.md → 最后一次会话内容
+4. L3（如需要）: 智惠X4技术开发手册.md
+
+**加载层级**：L0 + L1 + L2（L3 按需）  
+**耗时**：2-3分钟
+
+---
+
+### 场景 3：复杂执行任务
+**任务**：实现 AgentOS v2 并交付
+
+**加载序列**：
+1. L0: MEMORY.md → 检查待办和重要变更
+2. L1: 当前活跃任务 + 技术配置
+3. L2: 当日 session 日志
+4. L3: 完整蓝图 + 治理文件
+
+**加载层级**：L0 + L1 + L2 + L3  
+**耗时**：5-10分钟
+
+---
+
+### 场景 4：审计 / 争议
+**任务**：核实某个技术方案的决策依据
+
+**加载序列**：
+1. L0: MEMORY.md
+2. L1: 项目经验.md → 找到该项目
+3. L2: 相关日期的 daily logs
+4. L3: 设计文档 / 会议记录
+5. L4: 原始对话快照 / 工具输出
+
+**加载层级**：全层（按需）  
+**耗时**：10-15分钟
+
+---
+
+## 验收测试
+
+详见 `tests/validation-cases.md`，包含 8 个测试用例：
+
+- ✅ L0 必读
+- ✅ L1 命中加载
+- ✅ L2 项目加载
+- ✅ 简单任务不超载
+- ✅ 复杂任务下钻到 L3
+- ✅ 不过早深层加载
+- ✅ L4 审计可访问
+- ✅ 记忆保持更新
+
+---
+
+## 设计原则
+
+1. **先索引，后加载** — 不要在没有方向时盲目加载历史
+2. **命中后下钻** — 当前层够用就停止，不要继续
+3. **不要让历史绑架判断** — 上下文是为任务服务的，不是负担
+4. **写的时候就想好读法** — 每日决策要同步更新 L1，不要只留在 log 里
+5. **审计层是最后一道保险** — 不是日常加载层，只在必要时访问
+
+---
+
+## 与 AgentOS v2 的关系
+
+Layered Memory Skill 是 **AgentOS v2** 的 L4 上下文层的具体实现。
+
+AgentOS v2 提供完整六层架构（治理 / 编排 / 执行 / 上下文 / 工具 / 观测），Layered Memory Skill 是其中上下文层的可独立复用版本。
+
+---
 
 ## License
 
-MIT — free to use, modify, and distribute.
+MIT — 免费使用、修改、分发。
