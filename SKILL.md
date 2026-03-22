@@ -1,131 +1,270 @@
 ---
 name: layered-memory-skill
-description: 按层加载记忆的 skill，兼顾记忆完整性与上下文精简。适用于需要高效检索、避免记忆膨胀、支持多任务并行的 Agent 系统。
+description: 自我进化 AI Agent 系统。基于真实项目调研（everything-claude-code 97k⭐、deer-flow 34k⭐），实现分层记忆 + 自动技能进化 + 验证回路 + Enforcement 机制。
 ---
 
-# Layered Memory Skill
+# Layered Memory Skill — Self-Evolving Agent System
+
+> **Version**: 3.0  
+> **Based on**: Real GitHub research — everything-claude-code (97k⭐), deer-flow (34k⭐), browser-use  
+> **Core**: Self-evolution is the engine, memory is the foundation
+
+---
 
 ## Overview
 
-记忆分层索引系统。通过 L0-L4 分层结构与热/温/冷分区，实现"先索引命中、再逐层下钻"的按需加载，避免每次读取过多历史上下文。
+This skill implements a self-evolving AI agent system built from analyzing the world's most successful agent projects. It combines **layered memory** (context efficiency) with **self-evolution** (continuous improvement from every session), wrapped in **enforcement** (no perfunctory behavior allowed).
 
-## The Core Problem This Solves
+The core insight from research: the best agent systems don't just store memory — they automatically extract successful patterns and evolve them into reusable skills.
 
-Every AI agent session starts with a context window. Loading all historical memory for every task wastes tokens and slows inference. But selective loading risks missing critical context. The solution is a structured layered system where the agent knows exactly which layer to load for which type of task.
+---
 
-This skill implements that system with five memory layers, temperature zones, and a decision tree that guides loading behavior automatically.
+## Research Findings — What Real Projects Actually Do
 
-## Layer Architecture
+### everything-claude-code (97k stars, Anthropic Hackathon Winner)
+**Self-evolution mechanism**:
+- Auto-extract patterns from sessions → convert to reusable skills
+- Skill evolution foundation: verified successes become new skills
+- Session hooks: automatic context save/load across sessions (SQLite state store)
+- Continuous learning: patterns from 10+ months daily real usage
+- Token optimization: system prompt slimming, model routing
+- Verification loops: deterministic harness audit scoring, pass@k metrics
+- Security scanning: AgentShield integration (1282 tests, 102 rules)
 
-| Layer | Name | Content | Load Trigger |
-|-------|------|---------|-------------|
-| L0 | 总索引层 | MEMORY.md — 长期记忆主入口与查表索引 | 每会话必读 |
-| L1 | 领域索引层 | 关于用户 / 技术配置 / 项目经验 / 经验教训 | 命中领域关键词后加载 |
-| L2 | 主题摘要层 | 每日日志 / 按项目的主题摘要 | 命中具体任务/项目时加载 |
-| L3 | 详细事实层 | 原始决策记录 / 详细方案文档 | 复杂任务/排障/审计时加载 |
-| L4 | 原始证据层 | 对话快照 / 工具完整输出 / 外部调研摘要 | 审计/争议时访问 |
+### deer-flow (34k stars, #1 GitHub trending Feb 2026)
+**Architecture**:
+- Long-term memory + skills + subagents in one harness
+- Context engineering: layered context management
+- Sub-agent orchestration for multi-step tasks
+- Modular skill system (extensible by design)
+- Sandbox isolation for file system operations
 
-## Temperature Zones
+### Common Patterns Across Top Projects
+1. **Skills as the evolution unit** — successful patterns become skills
+2. **Session persistence** — context survives between sessions
+3. **Verification loops** — nothing counts as done until verified
+4. **Incremental improvement** — each session improves the system
+5. **Sub-agent orchestration** — complex tasks split across specialized agents
 
-Memory has a temporal dimension. Not all memory is equally active.
+---
 
-- **热区 (Hot)**: 最近 7 天，频繁读写，集中在 L0-L2。包含当前项目和活跃任务。
-- **温区 (Warm)**: 7-30 天，主要在 L2-L3，按需加载。包含最近完成的项目和暂时搁置的任务。
-- **冷区 (Cold)**: 30 天以上，L3-L4，审计/回溯时访问。主要是归档内容。
+## Architecture
 
-Temperature zones are not separate directories. They are a loading strategy applied to the same layered structure.
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Self-Evolution Engine (CORE)                                │
+│  ┌─────────────────────────────────────────────────────┐    │
+│  │ Pattern Extractor: successful completions → skills  │    │
+│  │ Skill Repository: versioned, testable skills       │    │
+│  │ Verification Loop: pass@k metrics, audit scoring   │    │
+│  │ Enforcement: no perfunctory behavior allowed       │    │
+│  └─────────────────────────────────────────────────────┘    │
+├─────────────────────────────────────────────────────────────┤
+│  Layered Memory (Foundation)                                │
+│  L0: MEMORY.md (master index)                              │
+│  L1: memory/*.md (user/tech/project/lessons)               │
+│  L2: memory/YYYY-MM-DD.md (daily logs)                     │
+│  L3: knowledge/ (detailed docs, blueprints)                │
+│  L4: evidence/ (raw traces, tool outputs)                  │
+├─────────────────────────────────────────────────────────────┤
+│  Temperature Zones (loading strategy)                       │
+│  Hot ≤7d: L0-L2 | Warm 7-30d: L2-L3 | Cold >30d: L3-L4  │
+└─────────────────────────────────────────────────────────────┘
+```
 
-## Core Principle
+---
 
-**先索引，后加载；命中后下钻；不要一次性加载全部历史。**
+## Self-Evolution Engine
 
-The agent should never load L3 or L4 by default. It should always start at L0, and only go deeper when the current layer proves insufficient.
+### How It Works
 
-## Activation Conditions
+```
+Every Task Completion
+  │
+  ├─→ [Was it successful?]
+  │     │
+  │     ├─ YES → Extract pattern → Add to Skill Repository
+  │     │           Update memory (L1-L2)
+  │     │           Update evidence (L4)
+  │     │
+  │     └─ NO → Classify failure → Add to Failure Taxonomy
+  │               Update guardrails
+  │               Trigger Self-Correction if needed
+  │
+  └─→ Verification Loop runs automatically
+        │
+        ├─ Pass → Skill becomes available for reuse
+        └─ Fail → Skill flagged, needs rework
+```
 
-This skill activates when:
-- Starting a new session
-- Switching between projects
-- Encountering a complex multi-step task
-- Any task that has not been worked on in more than 7 days
-- Beginning work on a project with no recent session
+### Skill Evolution Protocol
 
-## Loading Sequence
+**Trigger**: A task is completed successfully with verifiable output.
 
-### Step 1: Always Start at L0
+**Step 1 — Pattern Extraction**
+Ask: What made this task succeed?
+- What approach worked?
+- What context/flags/steps were essential?
+- What can be abstracted into a reusable template?
 
-Read MEMORY.md first. This is the master index. It tells the agent which L1 files to check and in what order.
+**Step 2 — Skill Creation**
+- Create `skills/[pattern-name]/SKILL.md`
+- Include: what it does, when to use, success criteria, examples
+- Include: test/validation case
 
-### Step 2: Match Domain to L1
+**Step 3 — Verification**
+- Run enforcement_validator.py
+- Pass all checks before committing
 
-Based on L0, identify which domain indexes are relevant:
-- 涉及用户/沟通/偏好 → memory/关于彭科.md
-- 涉及技术/工具/环境 → memory/技术配置.md
-- 涉及项目/研发/推进 → memory/项目经验.md
-- 涉及教训/反思/排错 → memory/经验教训.md
+**Step 4 — Repository Update**
+- Add to skill index
+- Update MEMORY.md reference
+- Increment skill version
 
-### Step 3: Match Task to L2
+### Verification Loop
 
-If the task is about a specific project or topic, load the relevant daily logs and topic summaries.
+**Based on**: everything-claude-code's harness audit scoring
 
-### Step 4: Drill to L3 on Complex Tasks
+**Audit dimensions**:
+1. **Completeness** — all承诺 items delivered
+2. **Correctness** — output meets success criteria
+3. **Efficiency** — no wasted steps or redundant work
+4. **Documentation** — code/docs have meaningful content
+5. **Learning** — new patterns extracted and stored
 
-Complex tasks, troubleshooting, architecture decisions: load L3 files (design docs, blueprints, detailed rules).
+**Pass threshold**: 4/5 for skill-worthy; 2/5 for acceptable but not reusable
 
-### Step 5: Access L4 Only for Audits
+---
 
-L4 is not a daily loading layer. It is only accessed when auditing, resolving disputes, or tracing evidence.
+## Layered Memory System
 
-## Decision Rules
+### Loading Decision Tree
 
-The decision tree determines how deep to load:
+```
+Receive task
+  → L0 (MEMORY.md) — always, every session
+  → Task domain matches? → Load L1 (matched files only)
+  → L1 sufficient? → YES: execute / NO: continue
+  → Task is project-specific? → Load L2 (daily log + project notes)
+  → L2 sufficient? → YES: execute / NO: continue
+  → Complex task? → Load L3 (blueprints, detailed docs)
+  → Audit/dispute? → May access L4 (raw evidence)
+```
 
-**Simple task** (one-step, <5 min): L0 only → stop
+### Temperature Zones
 
-**Project task**: L0 → L1 (matched files) → L2 → stop
+| Zone | Time | Layers | Notes |
+|------|------|--------|-------|
+| Hot | ≤7 days | L0-L2 | Frequent access |
+| Warm | 7-30 days | L2-L3 | On-demand |
+| Cold | >30 days | L3-L4 | Archive only |
 
-**Complex/execution task**: L0 → L1 → L2 → L3 (as needed)
+### Memory Writing Rules
 
-**Audit/dispute**: May access L4 if L1-L3 insufficient
+- **Daily**: Write raw log to `memory/YYYY-MM-DD.md`
+- **Weekly**: Extract key decisions → update L1 files
+- **On success**: Extract pattern → create/update skill
+- **On failure**: Classify → update failure taxonomy
+- **L0**: Index only, never raw content
 
-## Writing Rules
+---
 
-Loading only works if writing maintains the structure:
+## Enforcement Mechanism
 
-- Write daily raw logs to L2 every session
-- After each session, extract key decisions to relevant L1 files
-- Never leave important decisions only in daily logs with no L1 summary
-- L0 always stays as an index only, never stores detailed content directly
+### Pre-Commit Checklist (5/5 required)
+
+```
+Before git commit:
+[ ] 1. Real content (not skeleton docs)
+[ ] 2. README complete (Overview + Architecture + Usage + Files + License)
+[ ] 3. Related files complete (SKILL.md → README → examples → tests)
+[ ] 4. Tests/validation exists (not optional)
+[ ] 5. User confirmed (or explicitly not needed)
+
+2+ items failed → BLOCK commit
+```
+
+### Perfunctory Behavior Detection
+
+| Type | Signal | Action |
+|------|--------|--------|
+| Skeleton documentation | Headers only, no content | Block or complete |
+| Untested features | Claims completion, no verification | Block until tested |
+| Unconfirmed changes | Commit without user sign-off | Revert, then confirm |
+| "Basically done" hedging | Vague language instead of specifics | Complete or quantify |
+| Skipped steps | Missing verification/confirmation | Complete missing step |
+| Repeated failures | Same failure 3+ times | Trigger Self-Correction |
+
+### Self-Correction Protocol
+
+**Trigger conditions** (any one):
+- Post-task audit score ≤ 10/25
+- Same failure type 2+ times
+- User explicitly dissatisfied
+- Systematic pattern of skipped steps
+
+**Steps**:
+1. **Acknowledge** — specific, not generic ("README was truncated" not "sorry")
+2. **Root cause** — not symptom ("rushed due to time pressure" not "network was slow")
+3. **Fix** — one concrete action, immediately
+4. **Verify** — confirm the fix works
+5. **Record** — write to `memory/经验教训.md`
+
+---
+
+## Skill Template
+
+Every evolved skill must have:
+
+```markdown
+---
+name: [skill-name]
+description: [what this skill does, when to use it]
+---
+
+# [Skill Name]
+
+## What This Skill Does
+[Clear description]
+
+## When To Use
+[Specific trigger conditions]
+
+## Success Criteria
+[How to know if it worked]
+
+## How It Works
+[Step-by-step process]
+
+## Examples
+[At least one real example]
 
 ## Anti-Patterns
+[When NOT to use this skill]
 
-This system fails when:
-- L1 files are not kept current (agent cannot find recent decisions)
-- Daily logs contain all details with no L1 distillation (context overflow)
-- L3/L4 are loaded for simple tasks (token waste)
-- L0 is skipped (index is the starting point, not optional)
-- Important decisions are remembered mentally but never written to files
+## Evolution Log
+- YYYY-MM-DD: Created from [task name] — [what was extracted]
+```
+
+---
 
 ## Files
 
-- `SKILL.md` — this file: core specification, layer definitions, decision rules
-- `README.md` — full documentation with usage scenarios and design principles
-- `examples/loading-example.md` — 5 real loading scenarios with expected layers and time
-- `tests/validation-cases.md` — 8 test cases to validate the system works correctly
+| File | Purpose |
+|------|---------|
+| `SKILL.md` | This file — core specification |
+| `README.md` | Full documentation |
+| `research/github-analysis.md` | Real GitHub project analysis (this) |
+| `examples/loading-example.md` | 5 loading scenarios |
+| `examples/skill-evolution-example.md` | How patterns become skills |
+| `tests/validation-cases.md` | 8 test cases |
+| `tests/enforcement-test.md` | Enforcement mechanism tests |
 
-## Relationship with AgentOS v2
+---
 
-This skill is the **L4 Context System** implementation for AgentOS v2.
+## Research Sources
 
-AgentOS v2 defines the complete six-layer architecture. This skill provides the concrete, standalone implementation of the memory layer that can be used independently or as part of the full AgentOS v2 system.
-
-## Success Criteria
-
-- [ ] L0 is read at the start of every session
-- [ ] L1 is loaded when domain keywords are matched
-- [ ] L2 is loaded for specific project/task contexts
-- [ ] L3 is available for complex tasks but not loaded by default
-- [ ] L4 is never loaded unless audit/dispute scenario is active
-- [ ] Simple tasks never trigger unnecessary deep loading
-- [ ] L1 files are kept updated with recent decisions
-- [ ] Temperature zones are respected in loading priority
+- [everything-claude-code](https://github.com/affaan-m/everything-claude-code) — 97k stars, skill evolution, session persistence
+- [deer-flow](https://github.com/bytedance/deer-flow) — 34k stars, memory + skills + subagents
+- [browser-use](https://github.com/browser-use/browser-use) — agent harness with skills
+- [TradingAgents](https://github.com/TauricResearch/TradingAgents) — multi-agent framework
