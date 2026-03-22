@@ -1,217 +1,166 @@
 # Layered Memory Skill
 
-> **版本**: 1.0  
-> **类型**: 独立可复用的记忆分层加载系统  
-> **适用场景**: AI Agent 的长期记忆管理、上下文精简、多任务并行支持
+## Overview
 
----
+A production-grade layered memory architecture for AI agents. Implements L0-L4 layered structure with temperature zones (hot/warm/cold), enabling "index-first, then drill down on match" loading.
 
-## 这是什么
+Core principle: Do not load all history every time. Load precisely what the task needs.
 
-一个生产级别的分层记忆架构，通过 L0–L4 分层结构与温度分区（热/温/冷），实现"先索引命中、再逐层下钻"的按需加载。
+## Problem / Solution
 
-核心理念：**不要每次都加载全部历史，而是按任务需要精准加载。**
+| Problem | Solution |
+|---------|----------|
+| Context bloat | L0 index-first, load on demand |
+| Memory gaps | L1-L3 coverage ensures match-based retrieval |
+| No structure | Layered indexes + temperature zones + decision tree |
 
----
-
-## 核心问题
-
-| 问题 | 现状 | 解决方案 |
-|------|------|---------|
-| 上下文膨胀 | 每次加载全部历史，token 浪费 | L0 索引先行，按需加载 |
-| 记忆丢失 | 选择性加载导致关键事实遗漏 | L1-L3 分层覆盖，命中即有 |
-| 无结构 | 平铺的记忆文件无法精准检索 | 分层索引 + 温度分区 + 决策树 |
-
----
-
-## 分层架构
+## Layer Architecture
 
 ```
-收到任务
-  │
-  ▼
-L0 — 总索引 (MEMORY.md)
-  │
-  ▼
-L1 — 领域索引 (user / tech / projects / lessons)
-  │ ← 命中领域关键词时加载
-  ▼
-L2 — 主题摘要 (daily logs / topic summaries)
-  │ ← 命中具体任务/项目时加载
-  ▼
-L3 — 详细事实 (design docs / full specs)
-  │ ← 复杂任务/排障/架构决策时加载
-  ▼
-L4 — 原始证据 (conversations / tool outputs / external fetches)
-  │ ← 仅审计/争议时访问
-  ▼
+Task received
+  |
+  v
+L0 - Master Index (MEMORY.md)      <- always
+  |
+  v
+L1 - Domain Indexes (user/tech/projects/lessons)  <- on domain match
+  |
+  v
+L2 - Topic Summaries (daily logs)  <- on task/project match
+  |
+  v
+L3 - Detailed Records (design docs) <- on complex/troubleshoot
+  |
+  v
+L4 - Raw Evidence (conversations/tool-outputs/external) <- audit only
 ```
 
-### 层级说明
+## Layer Definitions
 
-| 层级 | 名称 | 存储内容 | 加载触发 |
-|------|------|---------|---------|
-| **L0** | 总索引 | MEMORY.md — 主入口与查表索引 | 每次会话必读 |
-| **L1** | 领域索引 | 关于用户 / 技术配置 / 项目经验 / 经验教训 | 命中领域关键词 |
-| **L2** | 主题摘要 | 每日日志 / 项目摘要 / 主题文件 | 命中具体任务 |
-| **L3** | 详细事实 | 设计文档 / 完整蓝图 / 详细规则 | 复杂任务 / 排障 |
-| **L4** | 原始证据 | 对话快照 / 工具完整输出 / 外部调研摘要 | 仅审计 / 争议时 |
+| Layer | Name | Content | Load Trigger |
+|-------|------|---------|-------------|
+| L0 | Master Index | MEMORY.md | Every session (mandatory) |
+| L1 | Domain Index | User/tech/projects/lessons | On domain keyword match |
+| L2 | Topic Summary | Daily logs / topic summaries | On task/project match |
+| L3 | Detailed Records | Design docs / full specs | Complex tasks / troubleshooting |
+| L4 | Raw Evidence | Conversations / tool outputs / external fetches | Audit / dispute only |
 
----
+## Temperature Zones
 
-## 温度分区
+| Zone | Time Range | Typical Layers |
+|------|------------|---------------|
+| Hot | <= 7 days | L0-L2 (active projects) |
+| Warm | 7-30 days | L2-L3 (recent past) |
+| Cold | > 30 days | L3-L4 (archival) |
 
-| 分区 | 时间范围 | 典型层级 |
-|------|---------|---------|
-| **热区** | ≤7 天 | L0–L2（当前项目、活跃任务） |
-| **温区** | 7–30 天 | L2–L3（近期完成、暂时搁置） |
-| **冷区** | >30 天 | L3–L4（归档内容） |
-
----
-
-## 决策树
+## Decision Tree
 
 ```
-这是简单任务（一步，<5分钟）？
-  YES → L0 → 停止
+Is this a simple task (one step, <5min)?
+  YES -> L0 only -> STOP
 
-这涉及已知领域（用户/技术/项目/教训）？
-  YES → L0 + L1（命中文件）→ L1 够了吗？→ YES 停止 / NO 继续
+Does it involve a known domain (user/tech/project/lessons)?
+  YES -> L0 + L1 (matched files) -> Is L1 sufficient? -> YES STOP / NO continue
 
-这涉及具体项目/任务？
-  YES → L0 + L1 + L2 → L2 够了吗？→ YES 停止 / NO 继续
+Does it involve a specific project/task?
+  YES -> L0 + L1 + L2 -> Is L2 sufficient? -> YES STOP / NO continue
 
-这是复杂任务 / 排障 / 架构决策？
-  YES → L0 + L1 + L2 + L3
+Is this a complex task / troubleshooting / architecture decision?
+  YES -> L0 + L1 + L2 + L3
 
-这是审计 / 争议场景？
-  YES → 可访问 L4
+Is this an audit / dispute?
+  YES -> May access L4
 ```
 
----
+## Usage
 
-## 快速开始
-
-### 1. 复制到 skills 目录
+### 1. Copy to skills directory
 
 ```
-把你的 OpenClaw skills 目录下的 [skill-name] 替换为:
-skills/layered-memory-skill/
+your-openclaw-workspace/skills/layered-memory-skill/
 ```
 
-### 2. 每次会话启动时
+### 2. On session start
 
-按决策树加载对应层级，不要一次性加载全部历史。
+Load layers per decision tree above. Do not load all layers by default.
 
-### 3. 任务结束后
+### 3. On task end
 
-将关键结论更新到 L1 对应文件，不要只留在当日 log 里。
+Update relevant L1 files with key decisions. Do not leave important info only in daily log.
 
----
+## Loading Scenarios
 
-## 文件结构
+### Scenario 1: Simple Question
+Task: "What is the user's name?"
+
+Loading: L0 (MEMORY.md) -> found in user section -> STOP
+
+Layers: 1 (L0 only)
+Time: <1 min
+
+### Scenario 2: Project Task
+Task: Continue working on "智惠 X4" project
+
+Loading: L0 -> L1 (projects.md) -> L2 (recent daily logs) -> L3 (if deeply technical)
+
+Layers: L0 + L1 + L2 (L3 on demand)
+Time: 2-3 min
+
+### Scenario 3: Complex Execution
+Task: Implement AgentOS v2 and ship it
+
+Loading: L0 -> L1 (active tasks + tech) -> L2 (today's session) -> L3 (blueprint + governance docs)
+
+Layers: L0 + L1 + L2 + L3
+Time: 5-10 min
+
+### Scenario 4: Audit / Dispute
+Task: Verify what was decided on a past technical direction
+
+Loading: L0 -> L1 -> L2 (all relevant daily logs) -> L3 (design docs) -> L4 (raw evidence if needed)
+
+Layers: All layers as needed
+Time: 10-15 min
+
+## Files
 
 ```
 layered-memory-skill/
-├── SKILL.md                    # 核心规范（含激活条件、层级定义、决策树）
-├── README.md                   # 使用文档（本文件）
+├── SKILL.md                   # Core specification (activation, layers, decision tree)
+├── README.md                  # This file
 ├── LICENSE                    # MIT License
 ├── examples/
-│   └── loading-example.md      # 5 个真实加载场景
+│   └── loading-example.md     # 5 real loading scenarios
 └── tests/
-    └── validation-cases.md     # 8 个验收测试用例
+    └── validation-cases.md    # 8 validation test cases
 ```
 
----
+## Validation Tests
 
-## 加载场景示例
+See `tests/validation-cases.md` for 8 test cases:
+- L0 always loads
+- L1 loads on domain match
+- L2 loads for active projects
+- Simple tasks do not overload
+- Complex tasks drill to L3
+- No premature deep loading
+- L4 accessible for audits
+- Memory indexes stay updated
 
-### 场景 1：简单问答
-**任务**："用户叫什么名字？"
+## Design Principles
 
-**加载序列**：L0 (MEMORY.md) → 找到"关于彭科"索引 → 停止
+1. Index first, load on match — do not blindly load history without direction
+2. Stop as soon as context is sufficient — do not continue if current layer answers the question
+3. Do not let history hijack judgment — context serves the task, not the other way around
+4. Think about reading when writing — update L1 at task end, do not leave all in daily log
+5. L4 is the last resort — not a daily loading layer, only for audits
 
-**加载层级**：1层（L0）  
-**耗时**：<1分钟
+## Relationship with AgentOS v2
 
----
+Layered Memory Skill is the **L4 Context layer implementation** for AgentOS v2.
 
-### 场景 2：项目任务
-**任务**：继续推进"智惠 X4"项目
-
-**加载序列**：
-1. L0: MEMORY.md → 检查项目索引
-2. L1: memory/项目经验.md → 找到智惠X4入口
-3. L2: memory/YYYY-MM-DD.md → 最后一次会话内容
-4. L3（如需要）: 智惠X4技术开发手册.md
-
-**加载层级**：L0 + L1 + L2（L3 按需）  
-**耗时**：2-3分钟
-
----
-
-### 场景 3：复杂执行任务
-**任务**：实现 AgentOS v2 并交付
-
-**加载序列**：
-1. L0: MEMORY.md → 检查待办和重要变更
-2. L1: 当前活跃任务 + 技术配置
-3. L2: 当日 session 日志
-4. L3: 完整蓝图 + 治理文件
-
-**加载层级**：L0 + L1 + L2 + L3  
-**耗时**：5-10分钟
-
----
-
-### 场景 4：审计 / 争议
-**任务**：核实某个技术方案的决策依据
-
-**加载序列**：
-1. L0: MEMORY.md
-2. L1: 项目经验.md → 找到该项目
-3. L2: 相关日期的 daily logs
-4. L3: 设计文档 / 会议记录
-5. L4: 原始对话快照 / 工具输出
-
-**加载层级**：全层（按需）  
-**耗时**：10-15分钟
-
----
-
-## 验收测试
-
-详见 `tests/validation-cases.md`，包含 8 个测试用例：
-
-- ✅ L0 必读
-- ✅ L1 命中加载
-- ✅ L2 项目加载
-- ✅ 简单任务不超载
-- ✅ 复杂任务下钻到 L3
-- ✅ 不过早深层加载
-- ✅ L4 审计可访问
-- ✅ 记忆保持更新
-
----
-
-## 设计原则
-
-1. **先索引，后加载** — 不要在没有方向时盲目加载历史
-2. **命中后下钻** — 当前层够用就停止，不要继续
-3. **不要让历史绑架判断** — 上下文是为任务服务的，不是负担
-4. **写的时候就想好读法** — 每日决策要同步更新 L1，不要只留在 log 里
-5. **审计层是最后一道保险** — 不是日常加载层，只在必要时访问
-
----
-
-## 与 AgentOS v2 的关系
-
-Layered Memory Skill 是 **AgentOS v2** 的 L4 上下文层的具体实现。
-
-AgentOS v2 提供完整六层架构（治理 / 编排 / 执行 / 上下文 / 工具 / 观测），Layered Memory Skill 是其中上下文层的可独立复用版本。
-
----
+AgentOS v2 provides the complete six-layer architecture. Layered Memory Skill is the standalone reusable implementation of the context layer specifically.
 
 ## License
 
-MIT — 免费使用、修改、分发。
+MIT — free to use, modify, and distribute.
